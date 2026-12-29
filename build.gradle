@@ -1,242 +1,215 @@
 plugins {
-    id "architectury-plugin" version "3.4-SNAPSHOT"
-    id "dev.architectury.loom" version "1.7-SNAPSHOT" apply false
-    id 'io.github.juuxel.loom-vineflower' version '1.11.0' apply false
-    id "me.modmuss50.mod-publish-plugin" version "0.5.1"
-    id 'org.jetbrains.kotlin.jvm' version '2.2.10'
+    id "idea"
+    id "maven-publish"
+    id "me.modmuss50.mod-publish-plugin" version "2.1.1" apply false
+    id "net.neoforged.moddev" version "2.0.80" apply false
+    id("fabric-loom") version("1.14.7") apply(false)
+    id("net.fabricmc.fabric-loom-companion") version("1.14.7")
+    id ("org.jetbrains.gradle.plugin.idea-ext") version "1.3"
 }
 
-architectury {
-    minecraft = rootProject.minecraft_version
-}
+def javaVersion = providers.gradleProperty("java_version").get().toInteger()
 
-def getExecOutput(commands) {
-
-    def out = new ByteArrayOutputStream()
-
-    exec {
-        commandLine commands
-        standardOutput out
-    }
-
-    return out.toString().trim();
-}
-
-subprojects {
-    apply plugin: "dev.architectury.loom"
-    apply plugin: "me.modmuss50.mod-publish-plugin"
-
-    version = "${rootProject.mod_version}-${rootProject.minecraft_version}-${name}"
-
-    loom {
-        silentMojangMappingsLicense()
-    }
-
-    dependencies {
-        minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-        mappings loom.officialMojangMappings()
-    }
-
-    Map<String, Map<String, String>> platformSettings = [
-            "fabric": [
-                    "curse-id": "1405644",
-                    "curse-slug": "lootrmon",
-                    "modrinth-id": "ywwXJDli",
-                    "title": "for Fabric"
-            ],
-            "neoforge": [
-                    "curse-id": "1405644",
-                    "curse-slug": "lootrmon",
-                    "modrinth-id": "ywwXJDli",
-                    "title": "for NeoForge"
-            ]
-    ]
-
-    Map<String, Map<String, Boolean>> platformDependencies = [
-            "fabric": [
-                    "fabric-api": true,
-                    "cloth-config": true,
-                    "cobblemon": true,
-                    "lootr": true
-            ],
-            "neoforge": [
-                    "cobblemon": true,
-                    "lootr": true
-            ]
-    ]
-
-    var env = System.getenv()
-    def uploadSettings = platformSettings.get(name)
-    def uploadDependencies = platformDependencies.get(name)
-
-    def gitRepo = getExecOutput(['git', 'remote', 'get-url', 'origin'])
-    def gitCommit = getExecOutput(['git', 'log', '-n', '1', '--pretty=tformat:%h'])
-    def gitPrevCommit = project.findProperty("git_previous_commit") ?: env["GIT_PREVIOUS_COMMIT"]
-
-
-    String changelogText = ""
-
-    if (gitCommit && gitPrevCommit) {
-        changelogText += getExecOutput(['git', 'log', "--pretty=tformat:- %s [(%h)](${gitRepo}/commit/%h)", '' + gitPrevCommit + '..' + gitCommit])
-    }
-
-    // Limit the changelog to 500 characters
-    changelogText = changelogText.take(500)
-
-
-    if (uploadSettings != null && uploadDependencies != null) {
-
-        //File changeLog = rootProject.file("CHANGELOG.md")
-        //String changelogText = changeLog.exists() ? changeLog.text : ""
-
-        publishMods {
-            file = tasks.remapJar.archiveFile
-            // TODO: Change this soonish
-            type = ALPHA
-            changelog = changelogText
-
-            displayName = "lootr-${name}-${rootProject.minecraft_version}-${rootProject.mod_version}"
-            version = "${rootProject.mod_version}"
-            modLoaders.add(name)
-
-            if (project.hasProperty("curse_auth")) {
-                curseforge {
-                    accessToken = project.findProperty("curse_auth")
-                    projectId = uploadSettings["curse-id"]
-                    projectSlug = uploadSettings["curse-slug"]
-                    announcementTitle = "Lootrmon ${rootProject.minecraft_version}-${rootProject.mod_version} ${uploadSettings["title"]} on CurseForge"
-                    // TODO: Hard-coded
-                    minecraftVersions.add(rootProject.minecraft_version)
-
-                    if (uploadDependencies.size() > 0) {
-                        uploadDependencies.each { dep, required ->
-                            if (required) {
-                                requires(dep)
-                            }
-                            else {
-                                optional(dep)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (project.hasProperty("modrinth_auth")) {
-                modrinth {
-                    accessToken = project.findProperty("modrinth_auth")
-                    projectId = uploadSettings["modrinth-id"]
-                    announcementTitle = "Lootrmon ${rootProject.minecraft_version}-${rootProject.mod_version} ${uploadSettings["title"]} on Modrinth"
-                    minecraftVersions.add(rootProject.minecraft_version)
-
-                    dependencies {
-                        uploadDependencies.each { dep, required ->
-                            if (required) {
-                                requires(dep)
-                            } else {
-                                optional(dep)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (project.hasProperty("curse_discord_webhook")) {
-                discord {
-                    webhookUrl = project.findProperty("curse_discord_webhook")
-                    username = "Lootrmon Update"
-                    setPlatforms(publishMods.platforms.curseforge, publishMods.platforms.modrinth)
-                }
-            }
-        }
-    }
+ext.usesCompat = { String name ->
+    (findProperty("compat") ?: "").toString().split(",")*.trim().contains(name)
 }
 
 allprojects {
-    apply plugin: "java"
-    apply plugin: "architectury-plugin"
-    apply plugin: "maven-publish"
-
-    archivesBaseName = "${rootProject.mod_id}-${name}"
     version = "${rootProject.minecraft_version}-${rootProject.mod_version}"
-    group = rootProject.maven_group
+    group = rootProject.mod_group_id
 
     repositories {
         mavenLocal()
-        maven {
-            url "https://maven.neoforged.net/releases/"
-        }
-        maven {
-            url = 'https://api.modrinth.com/maven/'
-            content {
-                includeGroup 'maven.modrinth'
+        mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven {
+                    url = "https://www.cursemaven.com"
+                }
+            }
+            filter {
+                includeGroupAndSubgroups("curse.maven")
             }
         }
-        maven {
-            url = 'https://www.cursemaven.com'
-            content {
-                includeGroup 'curse.maven'
+        exclusiveContent {
+            forRepository {
+                maven {
+                    url = "https://api.modrinth.com/maven/"
+                }
+            }
+            filter {
+                includeGroupAndSubgroups("maven.modrinth")
             }
         }
-        maven {
-            url = 'https://maven.shedaniel.me'
-            content {
-                includeGroup 'me.shedaniel.cloth'
-                includeGroup 'me.shedaniel'
+        exclusiveContent {
+            forRepository {
+                maven {
+                    url = "https://maven.blamejared.com"
+                }
+            }
+            filter {
+                includeGroupAndSubgroups("mezz.jei")
+                includeGroup("noobanidus.mods.lootr")
             }
         }
-        maven {
-            url = 'https://maven.blamejared.com'
-            content {
-                includeGroup 'noobanidus.mods.lootr'
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "TerraformersMC"
+                    url = "https://maven.terraformersmc.com/"
+                }
+            }
+            filter {
+                includeGroupByRegex("dev\\.emi.*")
             }
         }
-        maven { url 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/' }
-        maven { url 'https://maven.impactdev.net/repository/development/' }
-        maven { url 'https://thedarkcolour.github.io/KotlinForForge/' }
-        maven { url 'https://maven.wispforest.io/releases' }
-        maven { url 'https://maven.su5ed.dev/releases' }
-        maven { url 'https://maven.fabricmc.net' }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    url = "https://maven.shedaniel.me"
+                }
+            }
+            filter {
+                includeGroupAndSubgroups("me.shedaniel.cloth")
+                includeGroupAndSubgroups("me.shedaniel")
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'Sherds API'
+                    url = 'https://dl.cloudsmith.io/public/thomasglasser/sherdsapi/maven/'
+                }
+            }
+            filter { includeGroupAndSubgroups "dev.thomasglasser.sherdsapi" }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'TommyLib'
+                    url = 'https://dl.cloudsmith.io/public/thomasglasser/tommylib/maven/'
+                }
+            }
+            filter { includeGroupAndSubgroups "dev.thomasglasser.tommylib" }
+        }
     }
 
-    tasks.withType(JavaCompile) {
-        options.encoding = "UTF-8"
-        options.release = 21
+    tasks.register('buildAndRelease') {
+        // matching() rather than tasks.build/tasks.publish: the root project has neither
+        dependsOn(tasks.matching { it.name == 'build' || it.name == 'publish' })
+    }
+}
+
+subprojects {
+    apply plugin: "java-library"
+    apply plugin: "maven-publish"
+    apply plugin: "me.modmuss50.mod-publish-plugin"
+    project.group = rootProject.group
+    project.version = rootProject.version
+
+    base {
+        archivesName.set("${rootProject.mod_id}-${name}")
     }
 
     dependencies {
-        "compileOnly"("com.google.auto.service:auto-service-annotations:${rootProject.auto_service_version}")
-        "annotationProcessor"("com.google.auto.service:auto-service:${rootProject.auto_service_version}")
+        compileOnly "org.jetbrains:annotations:${jetbrains_annotations_version}"
+        compileOnly("com.google.auto.service:auto-service-annotations:${rootProject.auto_service_version}")
+        annotationProcessor("com.google.auto.service:auto-service:${rootProject.auto_service_version}")
     }
 
+    // neoforge.mods.toml / fabric.mod.json / anything else in src/template/resources
+    apply from: rootProject.file("gradle/templates.gradle")
+
     java {
+        if (JavaVersion.current() < JavaVersion.toVersion(javaVersion)) {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(javaVersion)
+            }
+        } else {
+            sourceCompatibility = JavaVersion.toVersion(javaVersion)
+            targetCompatibility = JavaVersion.toVersion(javaVersion)
+        }
+
         withSourcesJar()
     }
 
-    task optimizePng {
-        def pngPatterns = ["**/*.png"]
-        doFirst {
-            println 'Executing oxipng task...'
-        }
-        doLast {
-            //Ensure the logo is minimized (we add this file to each jar)
-            //Minimize any PNGs in the source sets
-            for (dir in sourceSets.main.resources.srcDirs) {
-                fileTree(dir: dir, includes: pngPatterns).each { minimizePNGFile(it) }
+    javadoc {
+        options.tags = ["reason"]
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.release.set(javaVersion)
+    }
+
+    publishing {
+        tasks.publish.dependsOn build
+
+        publications {
+            "${project.name}"(MavenPublication) {
+                artifactId = "${rootProject.mod_id}-${name}"
+                artifact jar
+                artifact project.sourcesJar {
+                    archiveClassifier.set('sources')
+                }
+
+                pom {
+                    name = rootProject.mod_name
+                    description = rootProject.findProperty("mod_tagline") ?: rootProject.mod_description
+                    url = rootProject.sources_url
+
+                    scm {
+                        connection = "scm:git:${rootProject.sources_url}.git"
+                        developerConnection = "scm:git:${rootProject.sources_url}.git"
+                        url = rootProject.sources_url
+                    }
+
+                    licenses {
+                        license {
+                            name = rootProject.mod_license
+                            url = rootProject.license_url
+                        }
+                    }
+
+                    developers {
+                        developer {
+                            id = rootProject.developer_id
+                            name = rootProject.developer_name
+                            email = rootProject.developer_email
+                        }
+                    }
+                }
             }
-            println 'Finished oxipng task...'
+        }
+
+        repositories {
+            // Without this guard an unset variable publishes to file:///null
+            def localMaven = System.getenv("local_maven")
+            if (localMaven) {
+                maven {
+                    url = "file:///${localMaven}"
+                }
+            }
         }
     }
+
+    tasks.build.mustRunAfter tasks.clean
+    tasks.publish.mustRunAfter tasks.build
+    tasks.publishMods.mustRunAfter tasks.publish
+    tasks.buildAndRelease.dependsOn(tasks.clean, tasks.publish, tasks.publishMods)
 }
 
-//Minimize/optimize all png files, requires optipng on the PATH
-// Credits: BrainStone
-void minimizePNGFile(File file) {
-    exec {
-        executable "./oxipng.exe"
-        args "-o", "6", "-i", "0", "--strip", "all", "-a", "-Z", file
+tasks.register("tagVersion") {
+    doLast {
+        def utils = project.objects.newInstance(ExecUtils)
+        def tagName = "${findProperty('git_tag_prefix') ?: ''}${minecraft_version}-${mod_version}"
+
+        def existing = utils.getExecOutput(["git", "tag", "--list", tagName])
+        if (existing == tagName) {
+            println "Tag $tagName already exists. Skipping."
+            return
+        }
+
+        println "Creating git tag $tagName"
+        utils.getExecOutput(["git", "tag", tagName])
     }
-}
-
-task buildAndReleaseAll{
-    dependsOn(':common:buildAndRelease', ':neoforge:buildAndRelease', ':fabric:buildAndRelease')
 }

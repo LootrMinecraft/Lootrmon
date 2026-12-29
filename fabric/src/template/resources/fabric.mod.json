@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": ${fabric_name},
+  "description": ${fabric_description},
+  "authors": ${fabric_authors},
+  "contact": ${fabric_contact},
+  "license": ${fabric_license},
+<% if (mod_icon) { %>  "icon": "${mod_icon}",
+<% } %><% if (fabric_access_widener) { %>  "accessWidener": "${fabric_access_widener}",
+<% } %>  "environment": "*",
+  "entrypoints": ${fabric_entrypoints},
+  "mixins": ${fabric_mixins},
+  "depends": ${fabric_depends},
+  "suggests": ${fabric_suggests}
+}

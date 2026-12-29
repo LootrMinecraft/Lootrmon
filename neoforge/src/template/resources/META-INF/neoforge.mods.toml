@@ -1,0 +1,39 @@
+# Generated from neoforge/src/template/resources by the generateModMetadata task.
+# Values come from mod.properties and gradle.properties; see gradle/templates.gradle for the full list.
+
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+issueTrackerURL="${issues_url}"
+
+[[mods]]
+    modId="${mod_id}"
+    version="${version}"
+    displayName="${mod_name}"
+    displayURL="${homepage_url}"
+<% if (mod_icon) { %>    logoFile="${mod_icon}"
+<% } %>    authors="${mod_authors}"
+    description='''${mod_description}'''
+
+# One block per *.mixins.json in common/ and neoforge/ src/main/resources
+${neoforge_mixins}
+
+# Every META-INF/accesstransformer*.cfg in common/ and neoforge/ src/main/resources
+${neoforge_access_transformers}
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neoforge_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+# neoforge_depends_<modid> / neoforge_optional_<modid> from mod.properties
+${neoforge_dependencies}

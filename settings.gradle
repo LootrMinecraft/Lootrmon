@@ -1,19 +1,37 @@
 pluginManagement {
     repositories {
-        maven { url "https://maven.architectury.dev/" }
+        mavenCentral()
+        gradlePluginPortal()
         maven {
             url = 'https://maven.fabricmc.net/'
-            content {
-                includeGroup 'net.fabricmc'
-            }
         }
-        maven { url "https://maven.neoforged.net/" }
-        gradlePluginPortal()
+        maven { url = "https://maven.neoforged.net/" }
     }
 }
 
-include("common")
-include("fabric")
-include("neoforge")
+plugins {
+    // 1.0.0+ is required on Gradle 9 (older versions reference the removed JvmVendorSpec.IBM_SEMERU)
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
 
-rootProject.name = "LootrMon"
+def modPropertiesFile = new File(settingsDir, "mod.properties")
+if (!modPropertiesFile.exists()) {
+    throw new GradleException("mod.properties is missing from ${settingsDir}")
+}
+
+def modProperties = new Properties()
+modPropertiesFile.withReader("UTF-8") { modProperties.load(it) }
+
+rootProject.name = modProperties.getProperty("mod_name")
+
+gradle.beforeProject { project ->
+    if (project == project.rootProject) {
+        modProperties.each { key, value ->
+            if (!providers.gradleProperty(key).present) {
+                project.ext.set(key, value)
+            }
+        }
+    }
+}
+
+include 'common', 'fabric', 'neoforge'

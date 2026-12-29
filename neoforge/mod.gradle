@@ -1,0 +1,9 @@
+apply from: rootProject.file("gradle/mod_repositories.gradle")
+
+dependencies {
+    implementation("noobanidus.mods.lootr:lootr-neoforge:${project.lootr_version}")
+    implementation("com.cobblemon:neoforge:${project.cobblemon_version}")
+    implementation("thedarkcolour:kotlinforforge-neoforge:${project.kotlin_neoforge_version}") {
+        exclude group: "net.neoforged.fancymodloader", module: "loader"
+    }
+}

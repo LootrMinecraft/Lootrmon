@@ -1,0 +1,7 @@
+apply from: rootProject.file("gradle/mod_repositories.gradle")
+
+dependencies {
+    modImplementation("noobanidus.mods.lootr:lootr-fabric:${project.lootr_version}")
+    modImplementation("com.cobblemon:fabric:${project.cobblemon_version}")
+    modImplementation("net.fabricmc:fabric-language-kotlin:${project.kotlin_fabric_version}")
+}
