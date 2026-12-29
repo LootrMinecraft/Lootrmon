@@ -78,7 +78,6 @@ public class GildedLootChestBlockEntity extends RandomizableContainerBlockEntity
     }
   };
 
-  // TODO: Fill this in
   public static Supplier<BlockEntityType<GildedLootChestBlockEntity>> type;
 
   public GildedLootChestBlockEntity(BlockPos blockPos, BlockState blockState) {
@@ -260,8 +259,11 @@ public class GildedLootChestBlockEntity extends RandomizableContainerBlockEntity
   @Override
   public void saveToItem(ItemStack itemstack, HolderLookup.Provider provider) {
     this.lootrInstance.setSavingToItem(true);
-    super.saveToItem(itemstack, provider);
-    this.lootrInstance.setSavingToItem(false);
+    try {
+      super.saveToItem(itemstack, provider);
+    } finally {
+      this.lootrInstance.setSavingToItem(false);
+    }
   }
 
   @Override
@@ -284,18 +286,16 @@ public class GildedLootChestBlockEntity extends RandomizableContainerBlockEntity
     }
   }
 
+  private boolean lidOpen = false;
+
   @Override
   public boolean triggerEvent(int i, int j) {
     if (i == 1) {
       var isNowOpen = j > 0;
-      var wasOpen = posableState.getCurrentPose().equals("open");
       var model = posableState.getCurrentModel();
-      if (model != null) {
-        if (isNowOpen && !wasOpen) {
-          model.moveToPose(posableState, model.getPose("open"));
-        } else {
-          model.moveToPose(posableState, model.getPose("closed"));
-        }
+      if (model != null && isNowOpen != lidOpen) {
+        lidOpen = isNowOpen;
+        model.moveToPose(posableState, model.getPose(isNowOpen ? "open" : "closed"));
       }
       return true;
     }
