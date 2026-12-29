@@ -1,0 +1,17 @@
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "KotlinForForge"
+                url = "https://thedarkcolour.github.io/KotlinForForge/"
+            }
+        }
+        filter {
+            includeGroup("thedarkcolour")
+        }
+    }
+    maven {
+        name = "Cobblemon"
+        url = "https://maven.impactdev.net/repository/development/"
+    }
+}

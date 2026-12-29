@@ -1,0 +1,20 @@
+def common = project(":common")
+
+tasks.named("compileJava", JavaCompile) { source(common.sourceSets.main.allJava) }
+tasks.named("javadoc", Javadoc)         { source(common.sourceSets.main.allJava) }
+tasks.named("sourcesJar", Jar)          { from(common.sourceSets.main.allSource) }
+
+processResources {
+    from(common.sourceSets.main.resources)
+
+    from(rootProject.file("datapacks")) {
+        into("datapacks")
+        def packs = (project.findProperty("bundled_datapacks") ?: "").toString().split(",")*.trim().findAll()
+        if (packs) {
+            packs.each { include("${it}/**") }
+        } else {
+            include("*/**")
+        }
+        exclude("**/.cache/**")
+    }
+}

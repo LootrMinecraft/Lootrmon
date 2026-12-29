@@ -1,0 +1,105 @@
+// CurseForge / Modrinth / Discord publishing. Applied from fabric/ and neoforge/.
+// Everything is driven by mod.properties and keyed off the project name.
+
+def loader      = project.name
+def loaderName  = [fabric: "Fabric", neoforge: "NeoForge"].get(loader, loader.capitalize())
+def modName     = rootProject.mod_name
+def fullVersion = "${rootProject.minecraft_version}-${rootProject.mod_version}"
+
+// "<key>_<loader>" if it exists (even if empty), otherwise "<key>".
+// An empty loader-specific key (curseforge_id_neoforge=) switches that platform off for that loader.
+def prop = { String key ->
+    def specific = "${key}_${loader}"
+    project.hasProperty(specific) ? project.findProperty(specific) : project.findProperty(key)
+}
+def csv = { value -> (value ?: "").toString().split(",")*.trim().findAll() }
+
+def requiredDeps = csv(prop("required_deps"))
+def optionalDeps = csv(prop("optional_deps"))
+
+def changelogText = providers.provider {
+    def utils = project.objects.newInstance(ExecUtils)
+    def git = { List args ->
+        try { utils.getExecOutput((['git'] + args)*.toString()) } catch (Exception ignored) { "" }
+    }
+
+    def previousVersionCommit = {
+        def current = rootProject.mod_version.toString()
+        def valueAt = { String commit ->
+            ["mod.properties", "gradle.properties"].findResult { file ->
+                git(['show', "${commit}:${file}"]).readLines()
+                        .find { it.startsWith("mod_version=") }?.substring("mod_version=".length())?.trim()
+            }
+        }
+        def commits = git(['log', '--format=%H', '-n', '50', '-G', '^mod_version=', '--', ':/mod.properties', ':/gradle.properties']).readLines()
+
+        String previous = null
+        String found = ""
+        for (commit in commits) {
+            def value = valueAt(commit)
+            if (previous == null) {
+                if (value == current) continue        // still the version being released
+                previous = value
+            }
+            if (value != previous) break              // gone past the previous version
+            found = commit                            // oldest commit with the previous version so far
+        }
+        found
+    }
+
+    def from = project.findProperty("git_previous_commit") ?: previousVersionCommit()
+    if (!from) {
+        return ""
+    }
+
+    def repo = git(['remote', 'get-url', 'origin']) - ~/\.git$/
+    git(['log', "--pretty=tformat:- %s [(%h)](${repo}/commit/%h)", "${from}..HEAD"])
+}
+
+publishMods {
+    file = (tasks.findByName("remapJar") ?: tasks.jar).archiveFile
+    modLoaders.add(loader)
+    type = [STABLE: STABLE, BETA: BETA, ALPHA: ALPHA][(project.findProperty("release_type") ?: "STABLE").toString().toUpperCase()]
+    displayName = "${base.archivesName.get()}-${fullVersion}"
+    changelog.set(changelogText)
+
+    def cfId = prop("curseforge_id")
+    if (cfId) {
+        curseforge("curseforge${loaderName}") {
+            projectId = cfId
+            def slug = prop("curseforge_slug")
+            if (slug) {
+                projectSlug = slug
+            }
+            accessToken = project.findProperty("curse_auth")
+            announcementTitle = "${modName} ${fullVersion} for ${loaderName} on CurseForge"
+            minecraftVersions.add(rootProject.minecraft_version)
+            client = true
+            server = true
+            requiredDeps.each { requires(it) }
+            optionalDeps.each { optional(it) }
+        }
+    }
+
+    def mrId = prop("modrinth_id")
+    if (mrId) {
+        modrinth("modrinth${loaderName}") {
+            projectId = mrId
+            accessToken = project.findProperty("modrinth_auth")
+            announcementTitle = "${modName} ${fullVersion} for ${loaderName} on Modrinth"
+            minecraftVersions.add(rootProject.minecraft_version)
+            requiredDeps.each { requires(it) }
+            optionalDeps.each { optional(it) }
+        }
+    }
+
+    def webhook = project.findProperty("curse_discord_webhook")
+    def announceOn = project.findProperty("discord_announce_loader")
+    if (webhook && (!announceOn || announceOn == loader)) {
+        discord {
+            webhookUrl = webhook
+            username = "${modName} Update"
+            content.set(changelogText.map { "A new version of ${modName} has been released!\n\n${it.take(500)}".toString() })
+        }
+    }
+}

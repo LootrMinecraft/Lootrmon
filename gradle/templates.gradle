@@ -1,0 +1,147 @@
+// Generates mod metadata from src/template/resources (neoforge.mods.toml, fabric.mod.json,
+// pack.mcmeta, ...), the same way the NeoForge MDK and Roots do it: a ProcessResources task
+// expands the templates into build/generated/sources/modMetadata, which is added as a
+// resource directory so both Gradle and the IDE pick it up.
+//
+// Applied to every subproject from the root build.gradle. Projects without a
+// src/template/resources directory (common, usually) are left alone.
+//
+// Templates can use ${name} for any key in templateProps below, and Groovy template
+// scriptlets (<% if (mod_icon) { %> ... <% } %>) for optional parts.
+
+import groovy.json.JsonOutput
+
+def templateDir = file("src/template/resources")
+if (!templateDir.isDirectory()) {
+    return
+}
+
+def loader = project.name
+def common = project(":common")
+
+def csv = { value -> (value ?: "").toString().split(",")*.trim().findAll() }
+def opt = { String key -> (project.findProperty(key) ?: "").toString().trim() }
+def prefixed = { String prefix ->
+    project.properties
+            .findAll { k, v -> k.startsWith(prefix) && v != null && v.toString().trim() }
+            .collectEntries { k, v -> [(k.substring(prefix.length())): v.toString().trim()] }
+            .sort()
+}
+
+def resourceDirs = [common.file("src/main/resources"), file("src/main/resources")].unique()
+
+def mixinConfigs = resourceDirs.collectMany { dir ->
+    (dir.listFiles({ File f -> f.isFile() && f.name.endsWith(".mixins.json") } as FileFilter) ?: []).collect { it.name }
+}.unique().sort()
+
+def accessTransformers = resourceDirs.collectMany { dir ->
+    (new File(dir, "META-INF").listFiles({ File f -> f.isFile() && f.name ==~ /accesstransformer.*\.cfg/ } as FileFilter) ?: []).collect { "META-INF/${it.name}" }
+}.unique().sort()
+
+def accessWidener = file("src/main/resources/${mod_id}.accesswidener").isFile() ? "${mod_id}.accesswidener" : ""
+
+def tomlDependency = { String modId, String type, String range ->
+    [
+            "[[dependencies.${mod_id}]]",
+            "    modId=\"${modId}\"",
+            "    type=\"${type}\"",
+            "    versionRange=\"${range}\"",
+            "    ordering=\"NONE\"",
+            "    side=\"BOTH\"",
+    ].join("\n")
+}
+
+def neoforgeMixins = mixinConfigs.collect { String config ->
+    def required = csv(project.findProperty("mixin_required_mods_${config - '.mixins.json'}"))
+    def lines = ["[[mixins]]", "    config=\"${config}\""]
+    if (required) {
+        lines << "    requiredMods=${JsonOutput.toJson(required)}"
+    }
+    lines.join("\n")
+}.join("\n\n")
+
+def neoforgeAccessTransformers = accessTransformers.collect { at ->
+    "[[accessTransformers]]\n    file=\"${at}\""
+}.join("\n\n")
+
+def neoforgeDependencies = (
+        prefixed("neoforge_depends_").collect { id, range -> tomlDependency(id, "required", range) } +
+        prefixed("neoforge_optional_").collect { id, range -> tomlDependency(id, "optional", range) }
+).join("\n\n")
+
+def fabricContact = [
+        homepage: opt("homepage_url"),
+        sources : opt("sources_url"),
+        issues  : opt("issues_url"),
+].findAll { k, v -> v }
+
+def fabricEntrypoints = prefixed("fabric_entrypoint_").collectEntries { name, classes -> [(name): csv(classes)] }
+
+def fabricDepends = [
+        "fabricloader": opt("fabric_loader_version_range") ?: ">=${fabric_loader_version}".toString(),
+        "fabric-api"  : opt("fabric_api_version_range") ?: ">=${fabric_api_version}".toString(),
+        "minecraft"   : opt("fabric_minecraft_version_range") ?: minecraft_version.toString(),
+        "java"        : ">=${java_version}".toString(),
+] + prefixed("fabric_depends_")
+
+def templateProps = [
+        // identity
+        version                     : project.version,
+        mod_id                      : mod_id,
+        mod_name                    : mod_name,
+        mod_version                 : mod_version,
+        mod_description             : opt("mod_description"),
+        mod_authors                 : csv(project.findProperty("mod_authors")).join(", "),
+        mod_license                 : opt("mod_license"),
+        mod_icon                    : opt("mod_icon"),
+        homepage_url                : opt("homepage_url"),
+        sources_url                 : opt("sources_url"),
+        issues_url                  : opt("issues_url"),
+
+        // versions
+        java_version                : java_version,
+        minecraft_version           : minecraft_version,
+        minecraft_version_range     : opt("minecraft_version_range"),
+        loader_version_range        : opt("loader_version_range"),
+        neoforge_version            : opt("neoforge_version"),
+        neoforge_version_range      : opt("neoforge_version_range"),
+
+        // neoforge.mods.toml blocks
+        neoforge_mixins             : neoforgeMixins,
+        neoforge_access_transformers: neoforgeAccessTransformers,
+        neoforge_dependencies       : neoforgeDependencies,
+
+        // fabric.mod.json fragments
+        fabric_name                 : JsonOutput.toJson(mod_name.toString()),
+        fabric_description          : JsonOutput.toJson(opt("mod_description")),
+        fabric_authors              : JsonOutput.toJson(csv(project.findProperty("mod_authors"))),
+        fabric_license              : JsonOutput.toJson(opt("mod_license")),
+        fabric_contact              : JsonOutput.toJson(fabricContact),
+        fabric_entrypoints          : JsonOutput.toJson(fabricEntrypoints),
+        fabric_mixins               : JsonOutput.toJson(mixinConfigs),
+        fabric_depends              : JsonOutput.toJson(fabricDepends),
+        fabric_suggests             : JsonOutput.toJson(prefixed("fabric_suggests_")),
+        fabric_access_widener       : accessWidener,
+].collectEntries { k, v -> [(k): (v ?: "").toString()] }
+
+def generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    group = "build"
+    description = "Expands src/template/resources into the mod metadata files"
+
+    inputs.properties(templateProps)
+    filteringCharset = "UTF-8"
+    expand(templateProps)
+    from(templateDir)
+    into(layout.buildDirectory.dir("generated/sources/modMetadata"))
+}
+
+sourceSets.main.resources.srcDir(generateModMetadata)
+
+plugins.withId("net.neoforged.moddev") {
+    neoForge.ideSyncTask(generateModMetadata)
+}
+plugins.withId("fabric-loom") {
+    if (rootProject.plugins.hasPlugin("org.jetbrains.gradle.plugin.idea-ext")) {
+        rootProject.idea.project.settings.taskTriggers.afterSync(generateModMetadata.get())
+    }
+}
